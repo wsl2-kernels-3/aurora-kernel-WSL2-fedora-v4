@@ -1,7 +1,7 @@
 # aurora-kernel-WSL2-fedora-v4
 
-![Xanmod MAIN](https://github.com/Locietta/xanmod-kernel-WSL2/actions/workflows/MAIN.yml/badge.svg?branch=main)
-![Xanmod LTS](https://github.com/Locietta/xanmod-kernel-WSL2/actions/workflows/LTS.yml/badge.svg?branch=main)
+![Aurora Silicon Fedora Kernel Port MAIN](https://github.com/Locietta/xanmod-kernel-WSL2/actions/workflows/MAIN.yml/badge.svg?branch=main)
+![Aurora Silicon Fedora Kernel Port LTS](https://github.com/Locietta/xanmod-kernel-WSL2/actions/workflows/LTS.yml/badge.svg?branch=main)
 ![](https://img.shields.io/github/license/Locietta/xanmod-kernel-WSL2)
 ![version](https://img.shields.io/github/v/release/Locietta/xanmod-kernel-WSL2)
 
@@ -18,19 +18,19 @@ An **unofficial** [Aurora Silicon](https://github.com/aurora-silicon/linux) kern
 
 ### Install via Scoop (Recommended)
 
-[scoop](https://scoop.sh/) is a command-line installer on windows that makes installation and update easy. We provide scoop manifests for this kernel in the [Locietta/sniffer](https://github.com/Locietta/sniffer) repository.
+[scoop](https://scoop.sh/) is a command-line installer on windows that makes installation and update easy. We provide scoop manifests for this kernel in the [wsl2-kernels-3/custom-kernels-scoop-bucket](https://github.com/wsl2-kernels-3/custom-kernels-scoop-bucket) repository.
 
 #### Installation
 
 ```bash
 # Add the repository
-scoop bucket add sniffer https://github.com/Locietta/sniffer
+scoop bucket add custom-kernels-scoop-bucket https://github.com/wsl2-kernels-3/custom-kernels-scoop-bucket
 
 # Install kernel (alias to x64v3 variant, works for most modern CPUs)
-scoop install xanmod-WSL2
+scoop install aurora-fedora-wsl2
 
 # Optional: Install addons (extra modules, headers, documentation)
-scoop install xanmod-WSL2-addons
+scoop install aurora-fedora-wsl2-addons
 
 # Restart WSL2 to apply
 wsl --shutdown

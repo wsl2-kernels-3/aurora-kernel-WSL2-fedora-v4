@@ -1,4 +1,4 @@
-name: Build Custom WSL2 Kernel
+name: Build Custom WSL2 Kernel & Addons
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Linux Kernel
+    name: Build Linux Kernel and Addons
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -39,7 +39,10 @@ jobs:
             cpio \
             kmod \
             dwarves \
-            git
+            git \
+            qemu-utils \
+            e2fsprogs \
+            rsync
 
       - name: Clone Linux Stable Kernel Source
         run: |
@@ -56,25 +59,125 @@ jobs:
           set -euo pipefail
 
           test -f "$CONFIG_FILE"
+
           cp "$CONFIG_FILE" "$KERNEL_DIR/.config"
 
           make -C "$KERNEL_DIR" olddefconfig
 
-      - name: Compile Kernel
+          grep -q '^CONFIG_MODULES=y' "$KERNEL_DIR/.config" || {
+            echo "ERROR: Kernel modules are disabled."
+            exit 1
+          }
+
+      - name: Compile Kernel and Modules
         run: |
           set -euo pipefail
 
           make -C "$KERNEL_DIR" \
             -j"$(nproc)" \
-            bzImage
+            bzImage modules
 
           test -s "$KERNEL_DIR/arch/x86/boot/bzImage"
 
-      - name: Prepare Artifacts
+      - name: Install Kernel Modules
         run: |
+          set -euo pipefail
+
+          KERNEL_VERSION=$(make -s -C "$KERNEL_DIR" kernelrelease)
+
+          mkdir -p modules
+
+          make -C "$KERNEL_DIR" \
+            modules_install \
+            INSTALL_MOD_PATH="$PWD/modules"
+
+          depmod -b "$PWD/modules" "$KERNEL_VERSION"
+
+      - name: Prepare Kernel Build Tree
+        run: |
+          set -euo pipefail
+
+          BUILD_DIR="$PWD/build-tree"
+
+          mkdir -p "$BUILD_DIR"
+
+          rsync -a \
+            --exclude='.git' \
+            "$KERNEL_DIR/" \
+            "$BUILD_DIR/"
+
+          make -C "$KERNEL_DIR" \
+            headers_install \
+            INSTALL_HDR_PATH="$BUILD_DIR/usr"
+
+          test -d "$BUILD_DIR/Documentation"
+          test -s "$BUILD_DIR/Makefile"
+          test -s "$BUILD_DIR/.config"
+
+          if grep -q '^CONFIG_MODVERSIONS=y' "$BUILD_DIR/.config"; then
+            test -s "$BUILD_DIR/Module.symvers"
+          fi
+
+      - name: Create WSL2 Addons VHDX
+        run: |
+          set -euo pipefail
+
+          KERNEL_VERSION=$(make -s -C "$KERNEL_DIR" kernelrelease)
+
+          STAGING="$PWD/addons-staging"
+          RAW="$PWD/addons.img"
+
+          mkdir -p "$STAGING/$KERNEL_VERSION"
+
+          rsync -a \
+            "modules/lib/modules/$KERNEL_VERSION/" \
+            "$STAGING/$KERNEL_VERSION/"
+
+          rm -f \
+            "$STAGING/$KERNEL_VERSION/build" \
+            "$STAGING/$KERNEL_VERSION/source"
+
+          cp -a build-tree \
+            "$STAGING/$KERNEL_VERSION/build"
+
+          IMAGE_SIZE=$(du -sb "$STAGING" | awk '{print $1}')
+          IMAGE_SIZE=$((IMAGE_SIZE + 256 * 1024 * 1024))
+
+          BLOCKS=$(((IMAGE_SIZE + 1023) / 1024))
+
+          truncate -s "$((BLOCKS * 1024))" "$RAW"
+
+          mke2fs -F \
+            -t ext4 \
+            -b 1024 \
+            -d "$STAGING" \
+            "$RAW" \
+            "$BLOCKS"
+
+          mkdir -p dist
+
+          qemu-img convert \
+            -f raw \
+            -O vhdx \
+            "$RAW" \
+            dist/bzImage-addons.vhdx
+
+          qemu-img check -f vhdx dist/bzImage-addons.vhdx
+
+          rm -f "$RAW"
+
+          echo "VHDX created successfully."
+          ls -lh dist/bzImage-addons.vhdx
+
+      - name: Prepare Kernel Artifacts
+        run: |
+          set -euo pipefail
+
           mkdir -p dist
 
           cp "$KERNEL_DIR/arch/x86/boot/bzImage" dist/bzImage
+          cp "$KERNEL_DIR/.config" dist/kernel.config
+          cp "$KERNEL_DIR/System.map" dist/System.map
 
           git -C "$KERNEL_DIR" rev-parse HEAD \
             > dist/kernel-commit.txt
@@ -82,9 +185,16 @@ jobs:
           make -s -C "$KERNEL_DIR" kernelrelease \
             > dist/kernel-version.txt
 
-          sha256sum dist/bzImage > dist/bzImage.sha256
+          sha256sum dist/bzImage \
+            > dist/bzImage.sha256
 
-      - name: Upload Kernel Artifact
+          sha256sum dist/bzImage-addons.vhdx \
+            > dist/bzImage-addons.vhdx.sha256
+
+          echo "Kernel build completed."
+          echo "Kernel version: $(cat dist/kernel-version.txt)"
+
+      - name: Upload Kernel and Addons
         uses: actions/upload-artifact@v4
         with:
           name: custom-wsl2-kernel-aurora-fedora-v4-7.3.0
